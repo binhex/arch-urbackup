@@ -1,4 +1,5 @@
 #!/usr/bin/dumb-init /bin/bash
+# shellcheck shell=bash
 
 # create folder structure for config, temp and logs
 mkdir -p '/config/urbackup/sqlite/tmp'
@@ -12,7 +13,7 @@ if [[ ! -f '/config/urbackup/config/urbackupsrv' ]]; then
 	cp '/etc/default/urbackupsrv' '/config/urbackup/config/urbackupsrv'
 
 	# set default location for backup storage to /media
-	echo "/media" > '/var/urbackup/backupfolder'
+	echo "/media" >'/var/urbackup/backupfolder'
 
 fi
 

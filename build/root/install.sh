@@ -31,7 +31,7 @@ if [[ -z "${TARGETARCH}" ]]; then
 fi
 
 # write APPNAME and RELEASETAG to file to record the app name and release tag used to build the image
-echo -e "export APPNAME=${APPNAME}\nexport IMAGE_RELEASE_TAG=${RELEASETAG}\n" >> '/etc/image-build-info'
+echo -e "export APPNAME=${APPNAME}\nexport IMAGE_RELEASE_TAG=${RELEASETAG}\n" >>'/etc/image-build-info'
 
 # ensure we have the latest builds scripts
 refresh.sh
@@ -40,15 +40,15 @@ refresh.sh
 ####
 
 # define pacman packages
-pacman_packages="crypto++ fuse libguestfs"
+pacman_packages=(crypto++ fuse libguestfs)
 
 # install compiled packages using pacman
-if [[ -n "${pacman_packages}" ]]; then
+if [[ ${#pacman_packages[@]} -gt 0 ]]; then
 	# arm64 currently targetting aor not archive, so we need to update the system first
 	if [[ "${TARGETARCH}" == "arm64" ]]; then
 		pacman -Syu --noconfirm
 	fi
-	pacman -S --needed $pacman_packages --noconfirm
+	pacman -S --needed "${pacman_packages[@]}" --noconfirm
 fi
 
 # aur packages
@@ -59,14 +59,18 @@ aur_packages="urbackup2-server"
 
 # call aur install script (arch user repo)
 # pkgbuild edit required to strip out extended cpu features to allow support for older procs
-aur.sh --aur-package "${aur_packages}" --use-makepkg --install-package --pkgbuild-edit "sed -r -i -e 's~-march=native\s?~~g' 'PKGBUILD'"
+# urbackup-server 2.5.39 cryptoplugin configure (Autoconf 2.71) appends -std=gnu++11 to CXX,
+# breaking Crypto++'s command -v "$CXX" check; inject an empty autoconf cache seed into build()
+pkgbuild_edit="sed -r -i -e 's~-march=native\s?~~g' \
+  -e '/^build[[:space:]]*\(\)[[:space:]]*\{/a export ac_cv_prog_cxx_cxx11=' 'PKGBUILD'"
+aur.sh --aur-package "${aur_packages}" --use-makepkg --install-package --pkgbuild-edit "${pkgbuild_edit}"
 
 # config - urbackup
 ####
 
 # enable btrfs snapshots in urbackup
 mkdir -p '/etc/urbackup'
-echo "/media" > '/etc/urbackup/backupfolder'
+echo "/media" >'/etc/urbackup/backupfolder'
 
 # path to default urbackup configuration file
 urbackup_config="/etc/default/urbackupsrv"
@@ -90,14 +94,15 @@ sed -i -e 's~DAEMON_TMPDIR=".*"~DAEMON_TMPDIR="/config/urbackup/tmp"~g' "${urbac
 install_paths="/usr/share/urbackup,/home/nobody"
 
 # split comma separated string into list for install paths
-IFS=',' read -ra install_paths_list <<< "${install_paths}"
+IFS=',' read -ra install_paths_list <<<"${install_paths}"
 
 # process install paths in the list
 for i in "${install_paths_list[@]}"; do
 
 	# confirm path(s) exist, if not then exit
 	if [[ ! -d "${i}" ]]; then
-		echo "[crit] Path '${i}' does not exist, exiting build process..." ; exit 1
+		echo "[crit] Path '${i}' does not exist, exiting build process..."
+		exit 1
 	fi
 
 done
@@ -105,11 +110,11 @@ done
 # convert comma separated string of install paths to space separated, required for chmod/chown processing
 install_paths=$(echo "${install_paths}" | tr ',' ' ')
 
-# set permissions for container during build - Do NOT double quote variable for install_paths otherwise this will wrap space separated paths as a single string
-chmod -R 775 ${install_paths}
+# set permissions for container during build
+chmod -R 775 "${install_paths_list[@]}"
 
 # In install.sh heredoc, replace the chown section:
-cat <<EOF > /tmp/permissions_heredoc
+cat <<EOF >/tmp/permissions_heredoc
 install_paths="${install_paths}"
 EOF
 
@@ -122,7 +127,7 @@ rm /tmp/permissions_heredoc
 
 # create file with contents of here doc, note EOF is NOT quoted to allow us to expand variables
 # we use escaping to prevent variable expansion, as we want these expanded at runtime of init.sh
-cat <<EOF > /tmp/config_heredoc
+cat <<EOF >/tmp/config_heredoc
 # if volume does not exist or container folder is not soft linked then
 # create/re-create soft link to folder (used to store urbackup settings)
 if [[ ! -d /config/urbackup || ! -L /var/urbackup ]]; then
@@ -142,7 +147,7 @@ rm /tmp/config_heredoc
 # env vars
 ####
 
-cat <<'EOF' > /tmp/envvars_heredoc
+cat <<'EOF' >/tmp/envvars_heredoc
 
 # source in utility functions, need process_env_var
 source utils.sh
